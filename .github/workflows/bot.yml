@@ -10,22 +10,32 @@ jobs:
   run:
     runs-on: ubuntu-latest
     steps:
+      - name: Clean secrets
+        env:
+          RAW_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          RAW_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          TOKEN=$(printf '%s' "$RAW_TOKEN" | tr -d '[:space:]' | grep -oE '[0-9]{8,12}:[A-Za-z0-9_-]{35}' | head -n1 || true)
+          CHAT=$(printf '%s' "$RAW_CHAT" | tr -d '[:space:]' | grep -oE -e '-?[0-9]+' | head -n1 || true)
+          if [ -z "$TOKEN" ]; then echo "NO TOKEN FOUND in TELEGRAM_TOKEN secret"; exit 1; fi
+          if [ -z "$CHAT" ]; then echo "NO NUMBER FOUND in TELEGRAM_CHAT_ID secret"; exit 1; fi
+          echo "::add-mask::$TOKEN"
+          echo "::add-mask::$CHAT"
+          echo "TELEGRAM_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "TELEGRAM_CHAT_ID=$CHAT" >> "$GITHUB_ENV"
       - name: Test Telegram
         if: github.event_name == 'workflow_dispatch'
-        env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          curl -sS "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" -d text=test
+          curl -sS "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=${TELEGRAM_CHAT_ID}" -d text=test
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install requests==2.32.3 pillow==11.0.0
+      - name: Reset for a test draft
+        if: github.event_name == 'workflow_dispatch'
+        run: rm -f seen.json
       - run: python bot.py
-        env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - run: |
           git config user.name bot
           git config user.email bot@users.noreply.github.com
